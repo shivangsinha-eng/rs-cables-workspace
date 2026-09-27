@@ -16,6 +16,7 @@ import { listInbox, listThread, getProfile, isTokenLive, startAutoScan, stopAuto
 import type { GmailMessage } from './data/gmail'
 import { listWaMessages, checkWaRelay } from './data/whatsapp'
 import { parseDelimited } from './data/sheetImport'
+import { pullSnapshot, pushSnapshot, getSupaConfig, getSupaSession } from './data/supabase'
 import { sessionActor } from './data/auth'
 
 const KEY = 'rs-cables-v1'
@@ -122,6 +123,10 @@ export interface StoreApi extends StoreState {
   scanWhatsAppNow(): Promise<{ fresh: number; flagged: number; error?: string }>
   /** Poll the website-form source (endpoint or published Google Sheet CSV) and flag RFQs */
   scanWebFormNow(urlOverride?: string): Promise<{ fresh: number; flagged: number; error?: string }>
+  /** Pull the whole workspace from Supabase into local state (cloud configured) */
+  applyCloudSnapshot(jwt?: string): Promise<void>
+  /** Push the current local workspace to Supabase (debounced auto-run) */
+  syncNow(): Promise<void>
   /** Ask the live thread whether the customer replied after our sent mail */
   checkThreadReplies(rfqId: string): Promise<{ replied: boolean; at?: string; error?: string }>
   /** Record a customer reply seen on the thread (manual mark) */
@@ -461,6 +466,32 @@ function buildApi(set: React.Dispatch<React.SetStateAction<StoreState>>, get: ()
       patch(s => ({ ...s, settings: { ...s.settings, ...v } }))
     },
 
+    async applyCloudSnapshot(jwt) {
+      if (!getSupaConfig()) return
+      const snap = await pullSnapshot(jwt)
+      patch(s => ({
+        ...s,
+        ...(snap.rfqs ? { rfqs: snap.rfqs } : {}),
+        ...(snap.products ? { products: snap.products } : {}),
+        ...(snap.movements ? { movements: snap.movements } : {}),
+        ...(snap.vendors ? { vendors: snap.vendors } : {}),
+        ...(snap.emails ? { emails: snap.emails } : {}),
+        ...(snap.approvals ? { approvals: snap.approvals } : {}),
+        ...(snap.activity ? { activity: snap.activity } : {}),
+        ...(snap.settings ? { settings: snap.settings } : {}),
+      }))
+    },
+
+    async syncNow() {
+      if (!getSupaConfig()) return
+      const s = get()
+      const jwt = getSupaSession()?.token
+      await pushSnapshot({
+        rfqs: s.rfqs, products: s.products, movements: s.movements, vendors: s.vendors,
+        emails: s.emails, approvals: s.approvals, activity: s.activity, settings: s.settings,
+      }, jwt)
+    },
+
     async scanGmailNow(msgs) {
       const messages = msgs ?? await listInbox(25)
       let fresh = 0
@@ -742,6 +773,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const t = setInterval(tick, 180_000)
     return () => clearInterval(t)
   }, [])
+
+  // ---- Background Supabase sync (debounced push 5s after the last change;
+  //      pull happens at login). Cloud off = pure localStorage, as before. ----
+  useEffect(() => {
+    if (!getSupaConfig()) return
+    let t: ReturnType<typeof setTimeout> | null = null
+    t = setTimeout(() => { api.syncNow().catch(() => { /* offline — retried on next change */ }) }, 5000)
+    return () => { if (t) clearTimeout(t) }
+  }, [state])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

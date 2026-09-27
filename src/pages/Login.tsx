@@ -2,9 +2,10 @@ import React, { useState } from 'react'
 import { AlertTriangle, Loader2 } from 'lucide-react'
 import { useStore } from '../store'
 import type { UserAccount } from '../data/types'
+import { getSupaConfig, loginSmart, getSupaSession } from '../data/supabase'
 
 export default function Login({ onLogin }: { onLogin: (user: UserAccount) => void }) {
-  const { login, users } = useStore()
+  const { login, users, applyCloudSnapshot } = useStore()
   const [email, setEmail] = useState('shweta@rscables.in')
   const [pw, setPw] = useState('rs2026')
   const [err, setErr] = useState('')
@@ -15,13 +16,36 @@ export default function Login({ onLogin }: { onLogin: (user: UserAccount) => voi
     setErr('')
     if (!email.trim() || !pw) { setErr('Enter your email and password to continue.'); return }
     setBusy(true)
-    // tiny delay so the spinner is honest on fast devices
-    setTimeout(() => {
-      const res = login(email, pw)
-      setBusy(false)
-      if (res.ok) onLogin(res.user)
-      else setErr(res.error)
-    }, 250)
+    const run = async () => {
+      // Cloud path: Supabase configured → GoTrue auth + pull the workspace snapshot
+      if (getSupaConfig()) {
+        try {
+          const res = await loginSmart(email, pw)
+          if (res.error || !res.user) { setErr(res.error ?? 'Sign-in failed.'); setBusy(false); return }
+          const session = getSupaSession()
+          try { await applyCloudSnapshot(session?.token) } catch { /* offline — local cache keeps working */ }
+          const p: any = res.user
+          onLogin({
+            id: p.id, name: p.name ?? p.email, email: p.email,
+            role: p.role, passwordHash: '', active: p.active !== false,
+            createdAt: p.created_at ?? new Date().toISOString(),
+            ...(p.last_login_at ? { lastLoginAt: p.last_login_at } : {}),
+          } as UserAccount)
+          setBusy(false)
+          return
+        } catch (e: any) {
+          setErr(String(e?.message ?? e)); setBusy(false); return
+        }
+      }
+      // Local path (no Supabase configured): seeded accounts + localStorage
+      setTimeout(() => {
+        const res = login(email, pw)
+        setBusy(false)
+        if (res.ok) onLogin(res.user)
+        else setErr(res.error)
+      }, 250)
+    }
+    run()
   }
 
   const activeCount = users.filter(u => u.active).length

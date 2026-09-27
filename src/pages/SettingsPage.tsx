@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Bot, ShieldCheck, Save, RotateCcw, Info, Percent, Clock, CheckCircle2, Mail, Loader2, AlertTriangle, Stethoscope, Users, UserPlus, Trash2, KeyRound as KeyIcon, FileText, BellRing, MessageCircle, Globe, RefreshCw } from 'lucide-react'
 import { useStore } from '../store'
 import { timeAgo, useCanAct } from '../ui/helpers'
+import { getSupaConfig, setSupaConfig, pingSupabase, supaSignup, getSupaSession } from '../data/supabase'
 import { probeConnection, hintFor } from '../data/oauthDoctor'
 import { checkWaRelay } from '../data/whatsapp'
 import type { UserAccount, CreditTerm, DiscountSlab } from '../data/types'
@@ -9,7 +10,7 @@ import type { UserAccount, CreditTerm, DiscountSlab } from '../data/types'
 const CREDIT_TERMS: CreditTerm[] = ['Advance', 'Net 15', 'Net 30', 'Net 45', 'Net 60']
 
 export default function SettingsPage() {
-  const { settings, updateSettings, resetDemoData, rfqs, emails, users, addUser, updateUser, deleteUser, scanWebFormNow } = useStore()
+  const { settings, updateSettings, resetDemoData, rfqs, emails, users, addUser, updateUser, deleteUser, scanWebFormNow, syncNow, applyCloudSnapshot } = useStore()
   const [copiedOrigin, setCopiedOrigin] = useState(false)
   const pageOrigin = typeof window !== 'undefined' ? window.location.origin : ''
   const isFileOrigin = pageOrigin === 'file://' || pageOrigin === 'null' || !/^https?:/.test(pageOrigin)
@@ -39,6 +40,11 @@ export default function SettingsPage() {
   const [wfUrl, setWfUrl] = useState(settings.webFormSourceUrl ?? '')
   const [wfChecking, setWfChecking] = useState(false)
   const [wfMsg, setWfMsg] = useState('')
+  const [supaCfg, setSupaCfg] = useState(getSupaConfig())
+  const [supaUrl, setSupaUrl] = useState(getSupaConfig()?.url ?? '')
+  const [supaKey, setSupaKey] = useState(getSupaConfig()?.anonKey ?? '')
+  const [supaMsg, setSupaMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [supaBusy, setSupaBusy] = useState(false)
   const checkWa = async () => {
     if (!waUrl.trim()) { setWaHealth({ ok: false, error: 'Enter the relay URL first.' }); return }
     setWaChecking(true)
@@ -627,6 +633,75 @@ export default function SettingsPage() {
             <button className="btn sm" onClick={() => { setTpl(settings.quoteTemplate ?? { header: '', footer: '' }) }}>
               <RotateCcw size={13} /> Revert edits
             </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ============ Cloud database (Supabase) ============ */}
+      <div className="card mt-14">
+        <div className="card-head">
+          <Globe size={17} />
+          <div>
+            <h2 className="card-title">Cloud database — Supabase</h2>
+            <p className="card-sub">Every entity (RFQs, lines, intake, catalogue, vendors, movements, trail, settings) syncs here; this browser keeps an offline copy</p>
+          </div>
+          <span className={'badge ' + (supaCfg ? 'green' : 'amber')} style={{ marginLeft: 'auto' }}>
+            {supaCfg ? 'Connected' : 'Not configured'}
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="grid cols-2" style={{ gap: 14, maxWidth: 760 }}>
+            <div className="field" style={{ margin: 0 }}>
+              <label className="label">Project URL</label>
+              <input className="input mono" placeholder="https://xxxx.supabase.co" value={supaUrl} onChange={e => setSupaUrl(e.target.value)} />
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <label className="label">anon public key</label>
+              <input className="input mono" placeholder="eyJhbGciOi…" value={supaKey} onChange={e => setSupaKey(e.target.value)} />
+            </div>
+          </div>
+          <div className="mt-8" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button className="btn primary sm" disabled={supaBusy} onClick={async () => {
+              setSupaBusy(true); setSupaMsg(null)
+              setSupaConfig({ url: supaUrl.trim(), anonKey: supaKey.trim() })
+              setSupaCfg({ url: supaUrl.trim(), anonKey: supaKey.trim() })
+              const r = await pingSupabase()
+              setSupaMsg(r.ok
+                ? { ok: true, text: 'Connected — the workspace now syncs to this project. Sign out & sign in once to pull the cloud data.' }
+                : { ok: false, text: r.error ?? 'Could not reach the project.' })
+              setSupaBusy(false)
+            }}>
+              {supaBusy ? <Loader2 size={13} className="spin" /> : <Save size={13} />} Save &amp; test connection
+            </button>
+            <button className="btn sm" disabled={supaBusy} onClick={async () => {
+              setSupaBusy(true); setSupaMsg(null)
+              try { await syncNow(); setSupaMsg({ ok: true, text: 'Pushed the current workspace to Supabase (upserted every entity).' }) }
+              catch (e: any) { setSupaMsg({ ok: false, text: String(e?.message ?? e).slice(0, 200) }) }
+              setSupaBusy(false)
+            }}>
+              <RefreshCw size={13} /> Push local → cloud now
+            </button>
+            <button className="btn sm" disabled={supaBusy} onClick={async () => {
+              setSupaBusy(true); setSupaMsg(null)
+              try { await applyCloudSnapshot(getSupaSession()?.token); setSupaMsg({ ok: true, text: 'Pulled the cloud snapshot into this browser.' }) }
+              catch (e: any) { setSupaMsg({ ok: false, text: String(e?.message ?? e).slice(0, 200) }) }
+              setSupaBusy(false)
+            }}>
+              <RotateCcw size={13} /> Pull cloud → local now
+            </button>
+            {supaCfg && <button className="btn sm" onClick={() => { setSupaConfig(null); setSupaCfg(null); setSupaUrl(''); setSupaKey(''); setSupaMsg(null) }}>Disconnect</button>}
+          </div>
+          {supaMsg && (
+            <div className="small mt-8" style={{ maxWidth: 760, borderRadius: 9, padding: '10px 12px', lineHeight: 1.6, background: supaMsg.ok ? '#f0fdf4' : 'var(--red-50, #fef2f2)', border: `1px solid ${supaMsg.ok ? '#bbf7d0' : 'var(--red-200, #fecaca)'}` }}>
+              {supaMsg.ok ? '✅ ' : <AlertTriangle size={12} style={{ display: 'inline', verticalAlign: '-1px' }} />} {supaMsg.text}
+            </div>
+          )}
+          <div className="small muted mt-8" style={{ maxWidth: 760, lineHeight: 1.6 }}>
+            The anon key is safe in the browser — row-level security is the gate (Viewers read-only,
+            Sales Executives operational, only Approvers write settings). Auth users are created in
+            Supabase → Authentication with <code>{'{"role": …, "name": …}'}</code> metadata — see
+            <b> supabase/SETUP.md</b> in the repo. Signing in then authenticates against the cloud and
+            pulls this workspace automatically.
           </div>
         </div>
       </div>
