@@ -1,0 +1,13 @@
+{
+  "name": "rs-cables-rfq",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "RS Cables & Wires — RFQ-to-Quotation Automation (Sprint 1 & 2)",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build-inline.mjs"
+  },
+  "allowScripts": { "esbuild@0.21.5": true }
+}

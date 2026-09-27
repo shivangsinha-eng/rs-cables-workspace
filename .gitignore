@@ -1,0 +1,6 @@
+node_modules/
+rs-cables-app.html
+dist/
+.vercel/
+*.log
+.DS_Store
