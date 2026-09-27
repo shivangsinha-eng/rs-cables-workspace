@@ -5,7 +5,7 @@
 //   VERCEL_TOKEN=xxxx node scripts/deploy-vercel.mjs
 //
 // Token: vercel.com/account/tokens → Create Token (scope: your account).
-// Creates/updates a project called "advent-chembio" (or the name you pass) and
+// Creates/updates a project called "rs-cables-rfq" (or the name you pass) and
 // serves index.html at https://<project>.vercel.app — a permanent URL.
 import { readFileSync } from 'fs'
 
@@ -15,11 +15,11 @@ if (!token) {
   console.error('Create a token at https://vercel.com/account/tokens')
   process.exit(1)
 }
-const projectName = process.argv[3] || 'advent-chembio'
+const projectName = process.argv[3] || 'rs-cables-rfq'
 
-const html = readFileSync(new URL('../advent-chembio-app.html', import.meta.url))
+const html = readFileSync(new URL('../rs-cables-app.html', import.meta.url))
 const b64 = html.toString('base64')
-console.log(`Deploying advent-chembio-app.html (${(html.length / 1e6).toFixed(2)} MB) → project "${projectName}" …`)
+console.log(`Deploying rs-cables-app.html (${(html.length / 1e6).toFixed(2)} MB) → project "${projectName}" …`)
 
 const res = await fetch('https://api.vercel.com/v13/deployments?skipAutoDetectionConfirmation=1&teamId=' + (process.env.VERCEL_TEAM_ID ?? ''), {
   method: 'POST',
@@ -47,7 +47,7 @@ let state = body.readyState || 'QUEUED'
 for (let i = 0; i < 30 && !['READY', 'ERROR', 'CANCELED'].includes(state); i++) {
   await new Promise(r => setTimeout(r, 2000))
   const poll = await fetch(base, { headers: { Authorization: `Bearer ${token}` } })
-  const j = await poll.json().catch(() => ({}))
+  const j = await poll.json().catch(() => {})
   state = j.readyState || state
   if (state === 'ERROR') { console.error('Deployment errored:', j.errorMessage || j.errorMessageCode || 'unknown'); process.exit(1) }
 }
